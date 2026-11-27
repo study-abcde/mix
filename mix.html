@@ -46,7 +46,7 @@ let ctx,play=null,raf=0;
 const cv=$('#cv'),g=cv.getContext('2d'),wv=document.createElement('canvas');
 
 ['A','B'].forEach(k=>{$('#trk').insertAdjacentHTML('beforeend',
-`<div class="tr"><span class="tag" style="background:var(--${k.toLowerCase()})">${k}</span><div class="nm" id="n${k}">未選択</div><span class="btn file">曲を選ぶ<input type="file" accept="audio/*" data-k="${k}"></span></div>
+`<div class="tr"><span class="tag" style="background:var(--${k.toLowerCase()})">${k}</span><div class="nm" id="n${k}">未選択</div><span class="btn file">曲を選ぶ<input type="file" data-k="${k}"></span></div>
 <div class="row cc" id="c${k}"><label>BPM</label><input type="number" step="0.1" id="b${k}" data-k="${k}"><label>ビート位置</label><button data-k="${k}" data-d="-1">◀</button><button data-k="${k}" data-d="1">▶</button><button data-k="${k}" data-d="b">小節頭+1拍</button></div>`)});
 ['オート','フェード','ライズ','ブレンド','カット'].forEach(n=>$('#pre').insertAdjacentHTML('beforeend',`<button>${n}</button>`));
 [2,4,8].forEach(n=>$('#len').insertAdjacentHTML('beforeend',`<button data-l="${n}">${n}小節</button>`));
@@ -80,11 +80,13 @@ function detect(buf){const sr=buf.sampleRate,x=buf.getChannelData(0),fr=200,hop=
 document.addEventListener('change',async e=>{const el=e.target,k=el.dataset.k;
  if(el.type=='file'){const f=el.files[0];if(!f)return;stop();$('#n'+k).textContent='解析中… '+f.name;
   try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
-   const buf=await ctx.decodeAudioData(await f.arrayBuffer()),d=detect(buf);
+   if(ctx.state=='suspended')ctx.resume().catch(()=>{});
+   const raw=await f.arrayBuffer();
+   const buf=await new Promise((ok,ng)=>{const p=ctx.decodeAudioData(raw,ok,ng);if(p&&p.catch)p.catch(ng)}),d=detect(buf);
    T[k]={buf,ch:buf.getChannelData(0),bpm:d.bpm,off:d.off};
    $('#n'+k).textContent=f.name+' ('+fmt(buf.duration)+')';$('#c'+k).style.display='flex';$('#b'+k).value=d.bpm;
    if(k=='A')P.kA=Math.max(0,nb(T.A)-P.L-4);else P.kB=0;ui()}
-  catch(err){$('#n'+k).textContent='読み込めませんでした: '+err.message}}
+  catch(err){$('#n'+k).textContent='読み込めませんでした（mp3 / m4a / aac / wav などの音声ファイルを選んでください）: '+f.name}}
  else if(el.type=='number'){const v=+el.value;if(v>=40&&v<=240){T[k].bpm=v;stop();ui()}}});
 
 document.addEventListener('click',e=>{const el=e.target.closest('button');if(!el)return;
