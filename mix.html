@@ -23,11 +23,13 @@ label{display:block;color:var(--mut);font-size:12px;margin:6px 0 2px}
 .file{position:relative;overflow:hidden}
 .file input{position:absolute;inset:0;opacity:0;width:100%}
 .cc{margin:0 0 10px 30px;display:none}
-#cuv{height:130px;touch-action:none;margin-bottom:6px}.pr{margin:0 0 8px 30px}#ed{display:none}.mut{color:var(--mut);font-size:12px}#full{width:100%;padding:13px;font-size:16px;margin-top:8px}
+#cuv{height:130px;touch-action:none;margin-bottom:6px}.pr{margin:0 0 8px 30px}#ed{display:none}.mut{color:var(--mut);font-size:12px}#full,#mq{width:100%;padding:13px;font-size:16px;margin-top:8px}
 </style></head><body>
 <h1>ミックスエディタ</h1>
-<div class="card"><div class="row"><span class="btn file">＋ 曲を追加<input type="file" multiple></span><span class="mut" id="st">曲はこのブラウザに保存されます</span></div>
-<div id="pl" style="margin-top:8px"></div><button id="full" class="on">▶▶ 通し再生</button><label id="np"></label></div>
+<label id="np"></label>
+<div class="card" id="mx"><div class="row"><button data-act="newmix">＋ 新しいまとまり</button><span class="mut">チェックした順に連続再生できます</span></div><div id="ml" style="margin-top:8px"></div><button id="mq" class="on" data-act="playsel">▶▶ 選んだものを連続再生</button></div>
+<div class="card" id="lib" style="display:none"><div class="row" style="margin-bottom:8px"><button data-act="home">← 一覧</button><b class="nm" id="mn"></b><button data-act="ren">名前</button></div><div class="row"><span class="btn file">＋ 曲を追加<input type="file" multiple></span><span class="mut" id="st">曲はこのブラウザに保存されます</span></div>
+<div id="pl" style="margin-top:8px"></div><button id="full" class="on">▶▶ 通し再生</button></div>
 <div id="ed">
 <div class="card" id="trk"></div>
 <div class="card">
@@ -47,7 +49,7 @@ label{display:block;color:var(--mut);font-size:12px;margin:6px 0 2px}
 const $=s=>document.querySelector(s);
 const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const T={A:null,B:null},N=64;let P={pre:'オート',L:4,kA:0,kB:0,sync:true,cu:null},F=null;
-const db=new Promise((ok,ng)=>{const r=indexedDB.open('mix',1);r.onupgradeneeded=()=>['songs','audio','kv'].forEach(n=>r.result.createObjectStore(n,n=='songs'?{keyPath:'id'}:undefined));r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
+const db=new Promise((ok,ng)=>{const r=indexedDB.open('mix',2);r.onupgradeneeded=()=>['songs','audio','kv','mixes'].forEach(n=>{if(!r.result.objectStoreNames.contains(n))r.result.createObjectStore(n,n=='songs'||n=='mixes'?{keyPath:'id'}:undefined)});r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
 const tx=async(s,m,f)=>{const d=await db;return new Promise((ok,ng)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q.result);t.onerror=t.onabort=()=>ng(t.error)})};
 const get=(s,k)=>tx(s,'readonly',o=>o.get(k)),all=s=>tx(s,'readonly',o=>o.getAll()),put=(s,v,k)=>tx(s,'readwrite',o=>k===undefined?o.put(v):o.put(v,k)),del=(s,k)=>tx(s,'readwrite',o=>o.delete(k));
 let ctx,play=null,raf=0;
@@ -88,6 +90,7 @@ function detect(buf){const sr=buf.sampleRate,x=buf.getChannelData(0),fr=200,hop=
 
 document.addEventListener('change',async e=>{const el=e.target,k=el.dataset.k;
  if(el.type=='file'){const fs=[...el.files];el.value='';if(fs.length)addFiles(fs)}
+ else if(el.dataset.mx){const i=selMix.indexOf(el.dataset.mx);i<0?selMix.push(el.dataset.mx):selMix.splice(i,1);renderMixes()}
  else if(el.type=='number'){const v=+el.value;if(v>=40&&v<=240){T[k].bpm=v;stop();ui()}}});
 
 document.addEventListener('click',e=>{const el=e.target.closest('button');if(!el)return;
@@ -149,15 +152,16 @@ function start(){if(!(T.A&&T.B))return;ctx.resume();stop();
  play={p0,w0,end,nodes:[sa,sb]};$('#play').textContent='■ 停止';frame()}
 function stop(){if(play){play.nodes.forEach(n=>{try{n.stop()}catch(e){}});play=null}
  $('#play').textContent='▶ つなぎを試聴';
- if(F){clearInterval(F.tm);F.nodes.forEach(n=>{try{n.stop()}catch(e){}});F=null;$('#full').textContent='▶▶ 通し再生';$('#np').textContent=''}
+ if(F){clearInterval(F.tm);F.nodes.forEach(n=>{try{n.stop()}catch(e){}});F=null;$('#full').textContent='▶▶ 通し再生';$('#mq').textContent='▶▶ 選んだものを連続再生';$('#np').textContent=''}
  frame()}
 const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-let S={songs:{},list:[]},sel=-1,cache=new Map(),cuL='a',cuLast=null,pt;
+let S={songs:{},list:[]},Mx={},M=null,selMix=[],sel=-1,cache=new Map(),cuL='a',cuLast=null,pt;
 const AC=()=>ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
 const dec=raw=>new Promise((ok,ng)=>{const p=AC().decodeAudioData(raw,ok,ng);if(p&&p.catch)p.catch(ng)});
 async function getBuf(id){if(!cache.has(id))cache.set(id,await dec(await get('audio',id)));return cache.get(id)}
 const trim=keep=>[...cache.keys()].forEach(k=>keep.includes(k)||cache.delete(k));
-async function song(i){const id=S.list[i],m=S.songs[id];return{id,name:m.name,bpm:m.bpm,off:m.off,buf:await getBuf(id)}}
+async function sg(id){const m=S.songs[id];return{id,name:m.name,bpm:m.bpm,off:m.off,buf:await getBuf(id)}}
+const song=i=>sg(S.list[i]);
 const defCu=()=>({a:Array.from({length:17},(_,i)=>Math.cos(i/16*Math.PI/2)),b:Array.from({length:17},(_,i)=>Math.sin(i/16*Math.PI/2)),s:0,e:1});
 async function pairSet(a,b){const d={pre:'オート',L:4,kA:Math.max(0,nb(a)-8),kB:0,sync:true,cu:defCu()};return Object.assign(d,await get('kv','p:'+a.id+'|'+b.id)||{})}
 function persist(){clearTimeout(pt);pt=setTimeout(()=>{if(!(T.A&&T.B))return;[T.A,T.B].forEach(t=>{const m=S.songs[t.id];if(m){m.bpm=t.bpm;m.off=t.off;put('songs',m)}});put('kv',{...P},'p:'+T.A.id+'|'+T.B.id)},300)}
@@ -165,17 +169,26 @@ function persist(){clearTimeout(pt);pt=setTimeout(()=>{if(!(T.A&&T.B))return;[T.
 async function addFiles(fs){stop();let ng=0;
  for(let i=0;i<fs.length;i++){const f=fs[i];$('#st').textContent=`解析中 ${i+1}/${fs.length} ${f.name}`;
   try{const raw=await f.arrayBuffer(),buf=await dec(raw.slice(0)),d=detect(buf),id='s'+Date.now()+i,m={id,name:f.name.replace(/\.[^.]+$/,''),bpm:d.bpm,off:d.off,dur:buf.duration};
-   await put('audio',raw,id);await put('songs',m);S.songs[id]=m;S.list.push(id);await put('kv',S.list,'playlist')}
+   await put('audio',raw,id);await put('songs',m);S.songs[id]=m;S.list.push(id);await put('mixes',M)}
   catch(e){ng++}}
  $('#st').textContent=ng?ng+'件は読み込めませんでした（mp3 / m4a / wav などを選んでください）':'保存しました';renderList()}
 
 function renderList(){$('#pl').innerHTML=S.list.map((id,i)=>`<div class="tr"><span class="tag" style="background:#444;color:#fff">${i+1}</span><div class="nm">${esc(S.songs[id].name)}</div><button data-act="pl" data-i="${i}">▶</button><button data-act="up" data-i="${i}">↑</button><button data-act="dn" data-i="${i}">↓</button><button data-act="del" data-i="${i}">✕</button></div>`+(i<S.list.length-1?`<div class="pr"><button data-act="pair" data-i="${i}" class="${sel==i?'on':''}">つなぎ ${i+1}→${i+2} を編集</button></div>`:'')).join('')||'<span class="mut">まだ曲がありません</span>'}
+function renderMixes(){$('#ml').innerHTML=Object.values(Mx).map(m=>{const o=selMix.indexOf(m.id)+1;return `<div class="tr"><input type="checkbox" data-mx="${m.id}" ${o?'checked':''}><span class="mut" style="width:14px">${o||''}</span><div class="nm">${esc(m.name)} <span class="mut">${m.list.length}曲</span></div><button data-act="mplay" data-m="${m.id}">▶</button><button data-act="mopen" data-m="${m.id}">編集</button><button data-act="mdel" data-m="${m.id}">✕</button></div>`}).join('')||'<span class="mut">「＋ 新しいまとまり」から作成します</span>'}
+function openMix(id){stop();closeEd();M=Mx[id];S.list=M.list;$('#mx').style.display='none';$('#lib').style.display='block';$('#mn').textContent=M.name;$('#st').textContent='曲はこのブラウザに保存されます';renderList()}
 function closeEd(){sel=-1;T.A=T.B=null;$('#ed').style.display='none'}
 async function act(el){const a=el.dataset.act,i=+el.dataset.i,L=S.list;
- if(a=='pair')openPair(i);
+ if(a=='home'){stop();closeEd();M=null;$('#lib').style.display='none';$('#mx').style.display='block';renderMixes()}
+ else if(a=='newmix'){const n=prompt('まとまりの名前','ミックス'+(Object.keys(Mx).length+1));if(!n)return;const m={id:'m'+Date.now(),name:n,list:[]};Mx[m.id]=m;await put('mixes',m);openMix(m.id)}
+ else if(a=='mopen')openMix(el.dataset.m)
+ else if(a=='mplay')playFull(0,Mx[el.dataset.m].list)
+ else if(a=='playsel'){if(F)return stop();const q=selMix.flatMap(id=>Mx[id]?Mx[id].list:[]);if(!q.length){$('#np').textContent='連続再生するまとまりにチェックを入れてください';return}playFull(0,q)}
+ else if(a=='mdel'){if(!confirm('このまとまりと中の曲を削除しますか？'))return;stop();const id=el.dataset.m;for(const sid of Mx[id].list){delete S.songs[sid];cache.delete(sid);await del('songs',sid);await del('audio',sid)}delete Mx[id];selMix=selMix.filter(x=>x!=id);await del('mixes',id);renderMixes()}
+ else if(a=='ren'){const n=prompt('まとまりの名前',M.name);if(!n)return;M.name=n;await put('mixes',M);$('#mn').textContent=n}
+ else if(a=='pair')openPair(i);
  else if(a=='pl')playFull(i);
- else if(a=='up'||a=='dn'){const j=a=='up'?i-1:i+1;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];stop();closeEd();await put('kv',L,'playlist');renderList()}
- else if(a=='del'){if(!confirm('この曲を削除しますか？'))return;stop();closeEd();const id=L[i];L.splice(i,1);delete S.songs[id];cache.delete(id);await del('songs',id);await del('audio',id);await put('kv',L,'playlist');renderList()}
+ else if(a=='up'||a=='dn'){const j=a=='up'?i-1:i+1;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];stop();closeEd();await put('mixes',M);renderList()}
+ else if(a=='del'){if(!confirm('この曲を削除しますか？'))return;stop();closeEd();const id=L[i];L.splice(i,1);delete S.songs[id];cache.delete(id);await del('songs',id);await del('audio',id);await put('mixes',M);renderList()}
  else if(a=='lane'){cuL=el.dataset.v;document.querySelectorAll('[data-act=lane]').forEach(b=>b.classList.toggle('on',b.dataset.v==cuL))}}
 async function openPair(i){stop();sel=i;renderList();$('#ed').style.display='block';$('#nA').textContent=$('#nB').textContent='読み込み中…';
  const a=await song(i),b=await song(i+1);trim([a.id,b.id]);
@@ -195,13 +208,13 @@ cuV.onpointerdown=e=>{cuV.setPointerCapture(e.pointerId);cuLast=null;cuSet(e)};c
 $('#cs').oninput=e=>{P.cu.s=Math.min(+e.target.value/100,P.cu.e-.1);stop();ui()};
 $('#ce').oninput=e=>{P.cu.e=Math.max(+e.target.value/100,P.cu.s+.1);stop();ui()};
 
-async function playFull(i0){stop();AC();await ctx.resume();const tok=F={nodes:[],marks:[]};
+async function playFull(i0,q=S.list){stop();if(!q.length){$('#np').textContent='曲がありません';return}AC();await ctx.resume();const tok=F={nodes:[],marks:[],q};
  const mk=(b,r=1)=>{const s=ctx.createBufferSource(),g=ctx.createGain();s.buffer=b;s.playbackRate.value=r;s.connect(g).connect(ctx.destination);return[s,g]};
- $('#full').textContent='■ 停止';
- try{let A=await song(i0),w=ctx.currentTime+.15,pos=0,[s,g]=mk(A.buf);if(F!==tok)return;
+ $('#full').textContent=$('#mq').textContent='■ 停止';
+ try{let A=await sg(q[i0]),w=ctx.currentTime+.15,pos=0,[s,g]=mk(A.buf);if(F!==tok)return;
   s.start(w,0);tok.nodes=[s];tok.marks.push({at:w,i:i0});tok.tm=setInterval(tick,300);
-  for(let i=i0;i<S.list.length-1;i++){
-   const B=await song(i+1);if(F!==tok)return;trim([A.id,B.id]);
+  for(let i=i0;i<q.length-1;i++){
+   const B=await sg(q[i+1]);if(F!==tok)return;trim([A.id,B.id]);
    const st=await pairSet(A,B),bar=br(A),D=st.L*bar,r=rate(A,B,st.sync);
    let tA=Math.max(A.off+Math.min(st.kA,nb(A)-1)*bar,pos+.05);tA=Math.min(tA,Math.max(pos+.05,A.buf.duration-D-.05));
    const tw=Math.max(w+tA-pos,ctx.currentTime+.1),sB=B.off+Math.min(st.kB,nb(B)-1)*br(B),[ca,cb]=curve(st.pre,st.cu),[sb,gb]=mk(B.buf,r);
@@ -216,12 +229,14 @@ async function playFull(i0){stop();AC();await ctx.resume();const tok=F={nodes:[]
   tok.endAt=w+A.buf.duration-pos}
  catch(e){if(F===tok){stop();$('#np').textContent='再生できませんでした: '+e.message}}}
 function tick(){if(!F)return;const t=ctx.currentTime;let m=null;F.marks.forEach(k=>{if(k.at<=t)m=k});
- if(m)$('#np').textContent='再生中: '+(m.i+1)+'. '+S.songs[S.list[m.i]].name;
+ if(m)$('#np').textContent='再生中: '+(m.i+1)+'. '+S.songs[F.q[m.i]].name;
  if(F.endAt&&t>F.endAt)stop()}
 
 async function init(){navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
- try{(await all('songs')).forEach(m=>S.songs[m.id]=m);S.list=((await get('kv','playlist'))||[]).filter(id=>S.songs[id])}
- catch(e){$('#st').textContent='この環境では保存を使えません: '+e.message}
- renderList()}
+ try{(await all('songs')).forEach(m=>S.songs[m.id]=m);(await all('mixes')).forEach(m=>Mx[m.id]=m);
+  const pl=((await get('kv','playlist'))||[]).filter(id=>S.songs[id]);
+  if(!Object.keys(Mx).length&&pl.length){const m={id:'m'+Date.now(),name:'ミックス1',list:pl};Mx[m.id]=m;await put('mixes',m)}}
+ catch(e){$('#np').textContent='この環境では保存を使えません: '+e.message}
+ renderMixes()}
 init();
 </script></body></html>
